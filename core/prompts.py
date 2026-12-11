@@ -29,8 +29,8 @@ For EACH must-have, first classify the meaning of the ENTIRE requirement:
 - observable: directly visible physical features such as a hood, logo size or color.
 - factual: hidden specifications, performance, care, compatibility, measurements, price.
 - mixed: any combination of visual and nonvisual requirements.
-- unknown: unclear meaning.
-Classify the requirement independently of available evidence; do not classify a hidden fact as subjective just because the shopper phrases it as a preference. A neutral color that is easy to match is subjective; a minimalist design without large visible logos is visual-only subjective/observable; elegant and machine washable is mixed.
+- unknown: only when the requirement itself is genuinely unintelligible, not when evidence is missing. A clear aesthetic or visual requirement must never be unknown merely because the page is silent. Always populate requirement_type, independently of status.
+Classify the requirement independently of available evidence; do not classify a hidden fact as subjective just because the shopper phrases it as a preference. A neutral color that is easy to match is subjective; a minimalist design without large visible logos is subjective (entirely visual, including the observable logo condition); elegant and machine washable is mixed.
 Then decide:
 - "met": the supplied evidence supports the requirement.
 - "not_met": the supplied evidence contradicts it.
