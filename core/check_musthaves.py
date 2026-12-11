@@ -11,6 +11,19 @@ TODO (owner: must-have check):
 from __future__ import annotations
 
 import re
+import logging
+import os
+
+logger = logging.getLogger(__name__)
+
+
+def _debug_enabled() -> bool:
+    return os.getenv("C4M_DEBUG_EVIDENCE", "0") == "1"
+
+
+def _debug(message, *args):
+    if _debug_enabled():
+        logger.warning("C4M EVIDENCE: " + message, *args)
 
 from . import llm, prompts
 from .evidence import quote_in_text
@@ -65,31 +78,44 @@ def check_must_haves(brief: Brief, product: Product) -> list[MustHaveCheck]:
         + "\n\nVISUAL OBSERVATIONS:\n" + product.visual_description + "\nINTENDED USE:\n" + brief.intended_use,
         task="check_must_haves",
     )
+    _debug("visual observations=%r", product.visual_description[:2000])
     proposed = {}
     if raw and isinstance(raw.get("checks"), list):
         for item in raw["checks"]:
             try:
                 c = MustHaveCheck(**item)
                 proposed[c.must_have_id] = c
-            except Exception:
+            except Exception as exc:
+                _debug("invalid model check id=%r error=%s", item.get("must_have_id") if isinstance(item, dict) else None, type(exc).__name__)
                 continue
 
     results = []
     for m in brief.must_haves:
         c = proposed.get(m.id)
         if c is None:
+            _debug("id=%s requirement=%r rejected=no_model_check", m.id, m.text[:300])
             results.append(MustHaveCheck(must_have_id=m.id, status="not_stated",
                                          note="The available information does not confirm this requirement."))
             continue
+        _debug("id=%s requirement=%r proposed_status=%s type=%s basis=%s visual_evidence=%r text_evidence=%r note=%r",
+               m.id, m.text[:300], c.status, c.requirement_type, c.basis,
+               (c.visual_evidence or "")[:500], (c.evidence or "")[:500], c.note[:500])
         if c.basis == "visual" and _visual_allowed(m.text, c, product.visual_description):
             if (c.requirement_type == "observable" or _observable_feature(m.text)) and c.status == "not_met":
                 # A missing feature may simply be out of view; require text for rejection.
                 c = c.model_copy(update={"status": "not_stated", "note": "The available views do not confirm this feature."})
+            _debug("id=%s accepted_visual final_status=%s", m.id, c.status)
             results.append(c.model_copy(update={"evidence": None}))
             continue
         if c.basis in ("visual", "calculated"):
+            reason = ("unexpected_calculated_basis" if c.basis == "calculated" else
+                      "nonvisual_guard" if _NONVISUAL.search(m.text) else
+                      "invalid_visual_category" if c.requirement_type not in ("subjective", "observable") else
+                      "missing_note" if not c.note.strip() else "visual_quote_not_found")
+            _debug("id=%s rejected=%s", m.id, reason)
             c = c.model_copy(update={"basis": "text", "status": "not_stated", "evidence": None, "visual_evidence": None, "note": "The available information does not confirm this requirement."})
         if c.status in ("met", "not_met") and not quote_in_text(c.evidence, product.page_text):
+            _debug("id=%s rejected=text_quote_not_found", m.id)
             results.append(MustHaveCheck(
                 must_have_id=m.id, status="not_stated", evidence=None,
                 note="The available information does not confirm this requirement.",
@@ -97,5 +123,6 @@ def check_must_haves(brief: Brief, product: Product) -> list[MustHaveCheck]:
             continue
         if c.status == "not_stated":
             c = c.model_copy(update={"evidence": None})
+        _debug("id=%s final_status=%s basis=%s", m.id, c.status, c.basis)
         results.append(c)
     return results
