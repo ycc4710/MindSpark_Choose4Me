@@ -59,7 +59,7 @@ def test_visual_cannot_verify_washing(monkeypatch):
     brief = Brief(intended_use="test", must_haves=[MustHave(id="m1", text="Machine washable")])
     product = Product(page_text="Dry clean only", visual_description="A jacket")
     monkeypatch.setattr(check_musthaves.llm, "call_json", lambda *a, **k: {
-        "checks": [{"must_have_id": "m1", "status": "met", "basis": "visual", "note": "Looks washable"}]})
+        "checks": [{"must_have_id": "m1", "status": "met", "basis": "visual", "requirement_type": "subjective", "visual_evidence": "A jacket", "note": "Looks washable"}]})
     assert check_musthaves.check_must_haves(brief, product)[0].status != "met"
 
 
@@ -67,7 +67,7 @@ def test_observable_hood_from_photo(monkeypatch):
     brief = Brief(intended_use="test", must_haves=[MustHave(id="m1", text="Has a hood")])
     product = Product(visual_description="A jacket with a clearly visible hood.")
     monkeypatch.setattr(check_musthaves.llm, "call_json", lambda *a, **k: {
-        "checks": [{"must_have_id": "m1", "status": "met", "basis": "visual", "note": "A hood is clearly visible."}]})
+        "checks": [{"must_have_id": "m1", "status": "met", "basis": "visual", "requirement_type": "observable", "visual_evidence": "clearly visible hood", "note": "A hood is clearly visible."}]})
     check = check_musthaves.check_must_haves(brief, product)[0]
     assert check.status == "met"
     assert check.basis == "visual"
@@ -78,7 +78,7 @@ def test_hidden_or_mixed_features_still_require_text(monkeypatch):
     brief = Brief(intended_use="test", must_haves=[MustHave(id=str(i), text=t) for i,t in enumerate(requirements)])
     product = Product(visual_description="A jacket with a hood.")
     monkeypatch.setattr(check_musthaves.llm, "call_json", lambda *a, **k: {
-        "checks": [{"must_have_id": str(i), "status": "met", "basis": "visual", "note": "Looks right."} for i in range(len(requirements))]})
+        "checks": [{"must_have_id": str(i), "status": "met", "basis": "visual", "requirement_type": "subjective", "visual_evidence": "A jacket with a hood", "note": "Looks right."} for i in range(len(requirements))]})
     assert all(c.status == "not_stated" for c in check_musthaves.check_must_haves(brief, product))
 
 
@@ -86,7 +86,7 @@ def test_unseen_hood_is_not_proof_of_absence(monkeypatch):
     brief = Brief(intended_use="test", must_haves=[MustHave(id="m1", text="Has a hood")])
     product = Product(visual_description="Front view only.")
     monkeypatch.setattr(check_musthaves.llm, "call_json", lambda *a, **k: {
-        "checks": [{"must_have_id": "m1", "status": "not_met", "basis": "visual", "note": "No hood seen."}]})
+        "checks": [{"must_have_id": "m1", "status": "not_met", "basis": "visual", "requirement_type": "observable", "visual_evidence": "Front view only", "note": "No hood seen."}]})
     assert check_musthaves.check_must_haves(brief, product)[0].status == "not_stated"
 
 
@@ -97,7 +97,7 @@ def test_full_style_requirement_uses_visual_evidence(monkeypatch):
     product = Product(visual_description="A tailored silhouette with a restrained design.")
     monkeypatch.setattr(check_musthaves.llm, "call_json", lambda *a, **k: {
         "checks": [{"must_have_id": str(i), "status": "met", "basis": "visual",
-                    "note": "Tailored silhouette and restrained design."} for i in range(len(requirements))]})
+                    "requirement_type": "subjective", "visual_evidence": "tailored silhouette", "note": "Tailored silhouette and restrained design."} for i in range(len(requirements))]})
     assert all(c.status == "met" and c.basis == "visual" for c in check_musthaves.check_must_haves(brief, product))
 
 
@@ -106,8 +106,32 @@ def test_style_does_not_bypass_hidden_requirements(monkeypatch):
                     "Chic and comfortable", "Elegant 100% cotton", "Stylish and durable",
                     "Suitable for office wear and fits my laptop"]
     brief = Brief(intended_use="office", must_haves=[MustHave(id=str(i), text=t) for i,t in enumerate(requirements)])
-    product = Product(visual_description="A tailored silhouette.")
+    product = Product(visual_description="A jacket with a hood. A tailored silhouette.")
     monkeypatch.setattr(check_musthaves.llm, "call_json", lambda *a, **k: {
         "checks": [{"must_have_id": str(i), "status": "met", "basis": "visual",
-                    "note": "Looks right."} for i in range(len(requirements))]})
+                    "requirement_type": "subjective", "visual_evidence": "A jacket with a hood", "note": "Looks right."} for i in range(len(requirements))]})
     assert all(c.status == "not_stated" for c in check_musthaves.check_must_haves(brief, product))
+
+
+def test_semantic_visual_natural_language(monkeypatch):
+    requirements = ["A neutral color that is easy to match",
+                    "A minimalist design without large visible logos",
+                    "An elegant style suitable for business casual outfits"]
+    brief = Brief(intended_use="office", must_haves=[MustHave(id=str(i), text=t) for i,t in enumerate(requirements)])
+    product = Product(visual_description="Muted blue-gray knit, no large logos visible, classic crewneck silhouette.")
+    quotes = ["Muted blue-gray knit", "no large logos visible", "classic crewneck silhouette"]
+    monkeypatch.setattr(check_musthaves.llm, "call_json", lambda *a, **k: {
+        "checks": [{"must_have_id": str(i), "status": "met", "basis": "visual",
+                    "requirement_type": "subjective", "visual_evidence": q, "note": q}
+                   for i,q in enumerate(quotes)]})
+    assert all(c.status == "met" for c in check_musthaves.check_must_haves(brief, product))
+
+
+def test_visual_quote_and_category_required(monkeypatch):
+    brief = Brief(intended_use="office", must_haves=[MustHave(id="m1", text="Elegant")])
+    product = Product(visual_description="A plain sweater.")
+    for category, quote in [("subjective", "gold buttons"), ("unknown", "plain sweater"), ("mixed", "plain sweater")]:
+        monkeypatch.setattr(check_musthaves.llm, "call_json", lambda *a, **k: {
+            "checks": [{"must_have_id": "m1", "status": "met", "basis": "visual",
+                        "requirement_type": category, "visual_evidence": quote, "note": "Looks elegant."}]})
+        assert check_musthaves.check_must_haves(brief, product)[0].status == "not_stated"
