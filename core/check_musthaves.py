@@ -32,38 +32,27 @@ def _observable_feature(text: str) -> bool:
         r"crew neck|v neck|round neck|collar|collared)", text))
 
 
-# A controlled vocabulary for appearance and styling context, not product performance.
-# Every word must be covered; a style word cannot authorize a hidden specification.
-_STYLE = set("""simple minimalist minimal classic timeless casual formal elegant chic
-stylish sporty dressy cute modern vintage professional sophisticated refined polished
-smart relaxed understated fashionable trendy retro preppy sleek feminine masculine
-neutral monochrome colorful colourful black white red blue green pink purple brown
-beige grey gray yellow orange navy cream burgundy pastel tailored dressy aesthetic
-business office corporate work workplace everyday evening weekend party wedding
-dinner date street streetwear formalwear workwear outfits outfit look looks style
-styles styling appearance design silhouette attire wear clothing clothes fashion
-occasion occasions color colour colors colours tone tones palette""".split())
-_STYLE_CONTEXT = set("""business office corporate work workplace everyday evening weekend
-party wedding dinner date street formalwear workwear occasion occasions outfits outfit
-attire wear clothing clothes""".split())
-_STYLE_FILLER = set("""a an the very fairly quite more less slightly rather somewhat
-has have having with without must should be is that which and or but not too
-for suitable appropriate ideal fits fit matching matches match goes go well
-to in on of my your this can could worn wearing paired pair versatile enough
-like looking look looks able I would want need""".lower().split())
-_STYLE_SIGNAL = _STYLE - _STYLE_CONTEXT - set("style styles styling appearance design silhouette look looks fashion color colour colors colours tone tones palette aesthetic".split())
+# Defense in depth: reject known nonvisual requirements even if the model
+# incorrectly labels them visual. This is a denylist, not a language whitelist.
+_NONVISUAL = re.compile(
+    r"\b(?:wash\w*|launder\w*|dry[\s-]*clean\w*|water[\s-]*(?:proof|resistant|repellent)\w*|"
+    r"wind[\s-]*(?:proof|resistant)\w*|breathab\w*|comfort\w*|warm\w*|insulat\w*|"
+    r"durab\w*|adjustab\w*|detachab\w*|removab\w*|"
+    r"cotton|wool|cashmere|silk|polyester|nylon|leather|linen|fabric content|material|organic|vegan|"
+    r"hypoallergenic|non[\s-]*toxic|certif\w*|sustainab\w*|recycl\w*|"
+    r"weight|weigh\w*|temperature|capacity|dimensions?|measurements?|"
+    r"battery|charging|wireless|compatible|compatibility|laptop|"
+    r"price|budget|cost|affordable|warranty|performance|traction|supportive|"
+    r"stretch\w*|shrink\w*|stain[\s-]*resistan\w*|odor[\s-]*resistan\w*)\b|"
+    r"\d\s*(?:%|kg\b|g\b|lb\b|lbs\b|cm\b|mm\b|inch\w*\b|°)", re.I)
 
 
-def _visual_allowed(text: str) -> bool:
-    if _observable_feature(text):
-        return True
-    words = re.sub(r"[-–—]", " ", text.lower()).strip().rstrip(".?!")
-    if not re.fullmatch(r"[a-z\s,]+", words):
+def _visual_allowed(text: str, check: MustHaveCheck, observations: str) -> bool:
+    if _NONVISUAL.search(text):
         return False
-    tokens = set(re.findall(r"[a-z]+", words))
-    if not tokens or not tokens <= (_STYLE | _STYLE_FILLER):
+    if check.requirement_type not in ("subjective", "observable"):
         return False
-    return bool(tokens & _STYLE_SIGNAL or tokens & _STYLE_CONTEXT)
+    return bool(check.note.strip() and quote_in_text(check.visual_evidence, observations))
 
 
 def check_must_haves(brief: Brief, product: Product) -> list[MustHaveCheck]:
@@ -92,14 +81,14 @@ def check_must_haves(brief: Brief, product: Product) -> list[MustHaveCheck]:
             results.append(MustHaveCheck(must_have_id=m.id, status="not_stated",
                                          note="The available information does not confirm this requirement."))
             continue
-        if c.basis == "visual" and _visual_allowed(m.text) and product.visual_description and c.note.strip():
-            if _observable_feature(m.text) and c.status == "not_met":
+        if c.basis == "visual" and _visual_allowed(m.text, c, product.visual_description):
+            if (c.requirement_type == "observable" or _observable_feature(m.text)) and c.status == "not_met":
                 # A missing feature may simply be out of view; require text for rejection.
                 c = c.model_copy(update={"status": "not_stated", "note": "The available views do not confirm this feature."})
             results.append(c.model_copy(update={"evidence": None}))
             continue
-        if c.basis == "visual":
-            c = c.model_copy(update={"basis": "text", "status": "not_stated", "evidence": None, "note": "The available information does not confirm this requirement."})
+        if c.basis in ("visual", "calculated"):
+            c = c.model_copy(update={"basis": "text", "status": "not_stated", "evidence": None, "visual_evidence": None, "note": "The available information does not confirm this requirement."})
         if c.status in ("met", "not_met") and not quote_in_text(c.evidence, product.page_text):
             results.append(MustHaveCheck(
                 must_have_id=m.id, status="not_stated", evidence=None,
