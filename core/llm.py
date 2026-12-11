@@ -142,6 +142,27 @@ def call_json(system: str, user: str, task: str, retries: int = 1,
                 "properties": {k: {"type": "STRING"} for k in ("text", "visual_title", "visual_description")},
                 "required": ["text", "visual_title", "visual_description"],
             }
+        if task == "check_must_haves":
+            generation["responseSchema"] = {
+                "type": "OBJECT",
+                "properties": {"checks": {
+                    "type": "ARRAY",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "must_have_id": {"type": "STRING"},
+                            "requirement_type": {"type": "STRING", "enum": ["subjective", "observable", "factual", "mixed", "unknown"]},
+                            "status": {"type": "STRING", "enum": ["met", "not_met", "not_stated"]},
+                            "basis": {"type": "STRING", "enum": ["text", "visual"]},
+                            "evidence": {"type": "STRING", "nullable": True},
+                            "visual_evidence": {"type": "STRING", "nullable": True},
+                            "note": {"type": "STRING"},
+                        },
+                        "required": ["must_have_id", "requirement_type", "status", "basis", "evidence", "visual_evidence", "note"],
+                    },
+                }},
+                "required": ["checks"],
+            }
         for attempt in range(retries + 1):
             try:
                 _reserve_call()
