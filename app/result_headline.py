@@ -24,7 +24,7 @@ def headline(result: DecisionResult) -> str:
     if not_met:
         gap = ("your must-have is not met" if n == 1 else
                f"{not_met} of your {n} must-haves {'is' if not_met == 1 else 'are'} not met")
-    elif unknown == n:
+    elif n and unknown == n:
         gap = "your must-have isn't on the page" if n == 1 else f"none of your {n} must-haves are confirmed"
     elif unknown:
         gap = ("your must-have isn't on the page" if n == 1 else
@@ -40,9 +40,20 @@ def headline(result: DecisionResult) -> str:
         return f"{friends}, but {gap}." if gap else f"{friends}, and the page backs {_all(n)}."
     if total == 0:
         friends = "No friends have voted yet"
+        if not n:
+            return f"{friends}, and no hard requirements were set."
         return f"{friends}, and {gap}." if gap else f"{friends}. {_all(n).capitalize()} are met."
 
     friends = f"{yes} of {total} friends say buy it"
+    if not gap:
+        no = votes.get("against", 0)
+        context = "all specified requirements are met" if n else "no hard requirements were set"
+        if no * 2 > total:
+            return f"{no} of {total} friends say not to buy, and {context}."
+        if yes * 2 <= total:
+            return f"Friends have no clear majority, and {context}."
+        if not n:
+            return f"{friends}; no hard requirements were set."
     if gap:
         joiner = "but" if yes * 2 > total else "and"
         return f"{friends}, {joiner} {gap}."
