@@ -21,7 +21,7 @@ def _key(stage: str, *values) -> str:
 
 def decision_cache_key(brief: Brief, products: list[Product], comments: list[Comment]) -> str:
     fx_day = datetime.now(timezone.utc).date().isoformat() if brief.budget is not None and any(p.currency and p.currency.upper() != brief.currency.upper() for p in products) else None
-    return _key("result-semantic-schema-v7", fx_day, brief.model_dump(), [p.model_dump() for p in products],
+    return _key("result-social-v8", fx_day, brief.model_dump(), [p.model_dump() for p in products],
                 [c.model_dump() for c in comments])
 
 
@@ -51,7 +51,7 @@ def run_decision(brief: Brief, product: Product, comments: list[Comment],
     votes = vote_counts(comments)
     fx_needed = brief.budget is not None and product.price is not None and product.currency and product.currency.upper() != brief.currency.upper()
     # Re-evaluate FX decisions rather than caching a failed lookup in the stage cache.
-    return _cached(None if fx_needed else cache, _key("decision-feedback-v2", brief.model_dump(), product.price, product.currency,
+    return _cached(None if fx_needed else cache, _key("decision-social-v8", brief.model_dump(), product.price, product.currency,
                                [c.model_dump() for c in checks],
                                [l.model_dump() for l in links], votes, [c.model_dump() for c in comments]),
                    lambda: decide(brief, product, checks, links, votes, comments))
