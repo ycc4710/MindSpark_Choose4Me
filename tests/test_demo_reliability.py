@@ -135,3 +135,14 @@ def test_visual_quote_and_category_required(monkeypatch):
             "checks": [{"must_have_id": "m1", "status": "met", "basis": "visual",
                         "requirement_type": category, "visual_evidence": quote, "note": "Looks elegant."}]})
         assert check_musthaves.check_must_haves(brief, product)[0].status == "not_stated"
+
+def test_has_submitted_tracks_one_vote_per_voter(tmp_path, monkeypatch):
+    from core import storage
+    from core.schemas import Brief, Product
+    monkeypatch.setattr(storage, "POLLS_DIR", tmp_path)
+    pid = storage.create_poll(Brief(intended_use="x"), Product(title="A"))
+    assert not storage.has_submitted(pid, "browser-1")
+    storage.add_comments(pid, "Ann", [(0, "support", "")], voter_id="browser-1")
+    storage.add_comments(pid, "Ann again", [(0, "against", "")], voter_id="browser-1")
+    assert storage.has_submitted(pid, "browser-1") and not storage.has_submitted(pid, "browser-2")
+    assert storage.submission_count(pid) == 1

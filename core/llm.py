@@ -96,24 +96,30 @@ def _reserve_call() -> None:
         conn.close()
 
 
-def _parse_model_object(content: str) -> dict:
-    """Accept valid JSON or a complete fenced JSON object, never partial data."""
-    import re
-    content = content.strip().lstrip("\ufeff").strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content, flags=re.S | re.I)
-    if fenced:
-        content = fenced.group(1)
-    result = json.loads(content)
+def parse_json_object(content: str) -> dict:
+    """Parse a model reply into one JSON object, tolerating common format slips.
+
+    Handles code fences (```json ... ```), raw newlines inside strings, and a single
+    object wrapped in a list ([{...}]). Raises ValueError if no object can be read.
+    """
+    text = (content or "").strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        text = text.rsplit("```", 1)[0].strip()
+    result = json.loads(text, strict=False)
+    if isinstance(result, list):
+        result = next((x for x in result if isinstance(x, dict)), None)
     if not isinstance(result, dict):
-        raise ValueError("Expected JSON object")
+        raise ValueError("Model returned JSON that is not an object.")
     return result
 
 
 def call_json(system: str, user: str, task: str, retries: int = 1,
-              images: list[str] | None = None) -> dict | None:
+              images: list[str] | None = None, schema: dict | None = None) -> dict | None:
     """Ask the model for a JSON object. Returns None in mock mode or on failure.
 
     `images` are data: URLs (or https URLs) sent with the user message; needs a vision model.
+    `schema` (Gemini only) is a responseSchema that forces the reply's shape.
     Callers MUST handle None (fall back to 'not_stated' / 'taste' etc.).
     """
     if mode() == "mock":
@@ -135,15 +141,11 @@ def call_json(system: str, user: str, task: str, retries: int = 1,
                 raise ValueError("Gemini screenshot input requires an inline image.")
             prefix, data = url.split(",", 1)
             parts.append({"inlineData": {"mimeType": prefix[5:].split(";")[0], "data": data}})
-        generation = {"temperature": 0, "responseMimeType": "application/json"}
-        if task == "inspect_images":
-            generation["responseSchema"] = {
-                "type": "OBJECT",
-                "properties": {k: {"type": "STRING"} for k in ("text", "visual_title", "visual_description")},
-                "required": ["text", "visual_title", "visual_description"],
-            }
-        if task == "check_must_haves":
-            generation["responseSchema"] = {
+        config = {"temperature": 0, "responseMimeType": "application/json"}
+        if schema:
+            config["responseSchema"] = schema
+        if task == "check_must_haves" and not schema:
+            config["responseSchema"] = {
                 "type": "OBJECT",
                 "properties": {"checks": {
                     "type": "ARRAY",
@@ -164,6 +166,7 @@ def call_json(system: str, user: str, task: str, retries: int = 1,
                 "required": ["checks"],
             }
         for attempt in range(retries + 1):
+            finish = None
             try:
                 _reserve_call()
                 logging.warning("Gemini request: task=%s model=%s attempt=%s", task, model, attempt)
@@ -172,7 +175,7 @@ def call_json(system: str, user: str, task: str, retries: int = 1,
                     headers={"x-goog-api-key": key}, timeout=60,
                     json={"systemInstruction": {"parts": [{"text": system}]},
                           "contents": [{"role": "user", "parts": parts}],
-                          "generationConfig": generation})
+                          "generationConfig": config})
                 logging.warning("Gemini response: task=%s HTTP=%s", task, response.status_code)
                 if response.status_code in {500, 502, 503, 504} and attempt < retries:
                     time.sleep(min(2 ** attempt, 8))
@@ -191,28 +194,31 @@ def call_json(system: str, user: str, task: str, retries: int = 1,
                       "cached_tokens": usage.get("cachedContentTokenCount", 0),
                       "total_tokens": usage.get("totalTokenCount"),
                       "billable_output_tokens": (usage.get("candidatesTokenCount") or 0) + (usage.get("thoughtsTokenCount") or 0) if usage else None})
-                candidates = body.get("candidates") or []
-                candidate = candidates[0] if candidates else {}
-                content = "".join(p.get("text", "") for p in candidate.get("content", {}).get("parts", []) if not p.get("thought"))
-                finish = candidate.get("finishReason", "UNKNOWN")
-                logging.warning("Gemini output: task=%s finish=%s chars=%s block=%s", task, finish, len(content),
-                                body.get("promptFeedback", {}).get("blockReason", "none"))
-                if finish not in ("STOP", "UNKNOWN"):
+                candidate = (body.get("candidates") or [{}])[0]
+                finish = candidate.get("finishReason") or (body.get("promptFeedback") or {}).get("blockReason")
+                parts_out = (candidate.get("content") or {}).get("parts") or []
+                content = "".join(p.get("text", "") for p in parts_out if not p.get("thought"))
+                # Safe diagnostics only: no prompt, image or reply text is logged.
+                logging.warning("Gemini reply: task=%s finish=%s chars=%s", task, finish, len(content))
+                if finish and finish != "STOP":
                     raise ValueError("Incomplete or blocked model output")
+                if not content.strip():
+                    raise ValueError(f"empty reply (finish={finish})")
                 try:
-                    result = _parse_model_object(content)
+                    return parse_json_object(content)
                 except json.JSONDecodeError as exc:
                     logging.warning("Gemini JSON parse: task=%s position=%s line=%s column=%s", task, exc.pos, exc.lineno, exc.colno)
                     raise
-                if task == "inspect_images" and not all(isinstance(result.get(k), str) for k in ("text", "visual_title", "visual_description")):
-                    raise ValueError("Invalid image inspection fields")
-                return result
             except RuntimeError:
                 raise
             except (requests.RequestException, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
-                logging.warning("Gemini failure: task=%s type=%s", task, type(exc).__name__)
+                logging.warning("Gemini failure: task=%s type=%s finish=%s",
+                                task, type(exc).__name__, finish)
                 if attempt == retries:
-                    raise RuntimeError("Gemini could not complete the request. Check connectivity or try again.") from None
+                    if isinstance(exc, requests.RequestException):
+                        raise RuntimeError("Gemini could not be reached. Check connectivity or try again.") from None
+                    raise RuntimeError(f"Gemini returned a reply the app could not read (finish={finish}). "
+                                       "Please try again.") from None
                 time.sleep(min(2 ** attempt, 8))
     from openai import OpenAI
     options = dict(api_key=key, timeout=60, max_retries=0)
@@ -247,7 +253,7 @@ def call_json(system: str, user: str, task: str, retries: int = 1,
                 "cached_tokens": getattr(getattr(usage, "prompt_tokens_details", None), "cached_tokens", None),
                 "thinking_tokens": getattr(getattr(usage, "completion_tokens_details", None), "reasoning_tokens", None),
             })
-            return json.loads(content)
+            return parse_json_object(content)
         except Exception as e:  # network error, bad JSON, rate limit...
             # Avoid writing provider error bodies or credentials to disk.
             _log({"task": task, "model": model_name(), "attempt": attempt, "error": type(e).__name__})

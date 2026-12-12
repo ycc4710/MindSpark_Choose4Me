@@ -2,10 +2,13 @@
 
 SQLite serializes concurrent writers. Storage is local to one deployment and
 may be reset by Streamlit Cloud. Older insecure JSON links are not accepted.
+If SUPABASE_URL and SUPABASE_KEY are set (Streamlit Secrets), the same functions come from
+core/storage_remote.py instead, so polls survive reboots and redeploys.
 """
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import sqlite3
 from contextlib import contextmanager
@@ -113,6 +116,19 @@ def add_comments(poll_id: str, author: str, votes: list[tuple], *, voter_id=None
         conn.executemany("INSERT INTO comments(poll_id, payload) VALUES (?, ?)", records)
 
 
+def has_submitted(poll_id: str, voter_id: str) -> bool:
+    with _db() as conn:
+        return conn.execute("SELECT 1 FROM submissions WHERE poll_id=? AND voter_id=?",
+                            (poll_id, voter_id)).fetchone() is not None
+
+
 def submission_count(poll_id: str) -> int:
     with _db() as conn:
         return conn.execute("SELECT COUNT(*) FROM submissions WHERE poll_id=?", (poll_id,)).fetchone()[0]
+
+
+# Persistent storage on Streamlit Cloud: same functions, stored in Supabase instead of the local disk.
+if os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_KEY"):
+    from .storage_remote import (add_comment, add_comments, create_poll, load_poll,  # noqa: E402,F401
+                                 has_submitted, load_products, poll_for_result, result_token_for_created_poll,
+                                 submission_count)

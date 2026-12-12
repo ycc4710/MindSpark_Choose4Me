@@ -16,6 +16,22 @@ from .schemas import Product
 
 MAX_PAGE_CHARS = 30000
 GENERIC_TITLES = {"amazon.com", "amazon", "home", "shop", "product"}
+# "$" alone does not say which dollar. Letters glued in front (C$, CA$, A$, US$) or a
+# code right after the number (125 CAD) do, so those are not bare.
+_CODE_AFTER = r"\s*(?:[A-Z]{3})\b"
+
+
+def _bare_dollar_price(price: float, page_text: str) -> bool:
+    """True if the page shows this price as a plain "$<price>" with no country marker."""
+    text = page_text.replace(",", "")
+    candidates = {f"{price:.2f}", f"{price:g}"}
+    if price == int(price):
+        candidates.add(str(int(price)))
+    for c in candidates:
+        for m in re.finditer(rf"(?<![A-Za-z])\$\s?{re.escape(c)}(?!\d|\.\d)", text):
+            if not re.match(_CODE_AFTER, text[m.end():]):
+                return True
+    return False
 
 
 def _price_on_page(price: float, page_text: str) -> bool:
@@ -26,7 +42,8 @@ def _price_on_page(price: float, page_text: str) -> bool:
     return any(re.search(rf"(?<![\d.]){re.escape(c)}(?![\d])", text) for c in candidates)
 
 
-def summarize(product: Product) -> Product:
+def summarize(product: Product, currency_hint: str = "USD") -> Product:
+    """currency_hint: the currency to use when the page shows only a bare "$" (default USD)."""
     raw = llm.call_json(prompts.SUMMARY_SYSTEM, product.page_text[:MAX_PAGE_CHARS], task="summarize")
     updates: dict = {}
     if raw:
@@ -39,6 +56,8 @@ def summarize(product: Product) -> Product:
             if math.isfinite(raw["price"]) and raw["price"] >= 0 and _price_on_page(float(raw["price"]), product.page_text):
                 updates["price"] = float(raw["price"])
                 currency = str(raw.get("currency") or "").strip().upper()
+                if _bare_dollar_price(float(raw["price"]), product.page_text):
+                    currency = (currency_hint or "USD").upper()
                 updates["currency"] = currency if re.fullmatch(r"[A-Z]{3}", currency) else (product.currency if product.source == "screenshot" else None)
         highlights = []
         for h in raw.get("highlights") or []:

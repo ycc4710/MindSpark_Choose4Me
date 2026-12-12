@@ -41,10 +41,13 @@ import theme  # noqa: E402
 import vote_only_note  # noqa: E402
 from swipe import swipe_card
 from clipboard_images import image_picker, saved_images  # noqa: E402
+from share_qr import qr_png  # noqa: E402
+from voter import browser_voter_id  # noqa: E402
 from theme import BLUE, CARD_COLORS, INK, LIME, ORANGE, PINK, PURPLE, esc  # noqa: E402
 
 from core import compare, extract, storage, vision
 from core.feedback import vote_counts  # noqa: E402
+from core.must_have_text import split_must_haves  # noqa: E402
 from core.pipeline import run_decision, decision_cache_key  # noqa: E402
 from core.schemas import Brief, MustHave, result_requirements  # noqa: E402
 from core.summarize import summarize, too_thin  # noqa: E402
@@ -98,7 +101,7 @@ def shopper_view() -> None:
         c1, c2 = st.columns([2, 1])
         budget = c1.number_input("Budget", min_value=0.0, value=0.0, step=10.0, help="Leave at 0 for no budget.")
         currency = c2.selectbox("Currency", ["USD", "EUR", "GBP", "CAD", "CNY", "JPY"])
-        mh_text = st.text_area("Must-haves (optional), one per line or comma-separated",
+        mh_text = st.text_area("Must-haves (optional), one per line or separated by commas, semicolons or periods",
                                placeholder="e.g.\nkeeps me warm below freezing\nhas a hood")
         with st.expander("More context (optional)"):
             owned = st.text_input("Similar things you already own",
@@ -122,7 +125,7 @@ def shopper_view() -> None:
         return
     st.session_state.pop("pending_poll", None)
 
-    must_haves = [MustHave(id=f"m{i + 1}", text=t.strip()) for i, t in enumerate(re.split(r"\n+|(?<!\d)[,，]|[,，](?!\d)", mh_text)) if t.strip()]
+    must_haves = [MustHave(id=f"m{i + 1}", text=t) for i, t in enumerate(split_must_haves(mh_text))]
     who = st.session_state.get("demo_user", "")
     brief = Brief(intended_use=use, budget=budget or None, currency=currency, must_haves=must_haves,
                   owned_items=owned, main_uncertainty=uncertainty,
@@ -174,7 +177,8 @@ def product_inputs(i: int, n: int) -> dict:
         currencies = ["USD", "EUR", "GBP", "CAD", "CNY", "JPY"]
         if st.session_state.get(currency_key, "USD") not in currencies:
             st.session_state[currency_key] = "USD"
-        price_currency = c2.selectbox("Currency", currencies, key=currency_key)
+        price_currency = c2.selectbox("Currency", currencies, key=currency_key,
+                                      help="If the page only shows $, we use this currency (default USD).")
         symbol = {"USD": "$", "EUR": "€", "GBP": "£", "CAD": "C$", "CNY": "¥", "JPY": "¥"}[price_currency]
         price = c1.number_input(f"Price ({symbol})", min_value=0.0, value=0.0, key=f"price_{i}",
                                 help="Leave at 0 for unknown. Used when a current price cannot be confirmed from your images.")
@@ -191,19 +195,21 @@ def read_product(inp: dict, currency: str, label: str):
     try:
         shot_urls = [vision.to_data_url(raw) for raw in images]
         with st.spinner("Reading product images…"):
+            reason = ""
             try:
                 details = vision.inspect_images(shot_urls)
-            except RuntimeError:
-                details = None
+            except RuntimeError as e:
+                details, reason = None, str(e)[:200]
         if details is None:
-            st.warning("AI image reading is temporarily unavailable. Your friends can still vote on the photos; unverified details will remain unknown.")
+            st.warning(f"AI image reading failed{': ' + reason if reason else '.'} "
+                       "Your friends can still vote on the photos; unverified details will remain unknown.")
             details = {"text": "", "visual_title": "", "visual_description": ""}
         product = extract.from_text(details["text"], source="screenshot",
                                     title=inp["title"] or None, price=inp["price"] or None,
                                     currency=inp["price_currency"] if inp["price"] and inp["price_currency"] != "Unknown" else None)
         if details["text"].strip():
             try:
-                product = summarize(product)
+                product = summarize(product, currency_hint=inp["price_currency"])
             except RuntimeError:
                 st.warning("Product summary is temporarily unavailable. Your images and extracted text are still saved. You can enter missing price details manually before creating another poll.")
         return product.model_copy(update={
@@ -241,6 +247,11 @@ def poll_created_view(poll_id: str) -> None:
         st.markdown("#### Send this link to friends")
         st.caption("Copy it (button on the right) and paste it in your group chat.")
         st.code(poll_url, language=None)
+        qr = qr_png(poll_url)
+        with st.container(key="share_qr", horizontal_alignment="center", gap="small"):
+            st.image(qr, caption="Or let them scan this", width=180)
+            st.download_button("Download QR code", qr, file_name="choose4me-poll-qr.png", mime="image/png",
+                               type="tertiary", key=f"qr_dl_{poll_id}")
         st.link_button("Preview what friends see", f"{base_url()}?preview={poll_id}", use_container_width=True)
     st.markdown("#### Your results link (just for you)")
     st.caption("Bookmark it to come back later.")
@@ -285,7 +296,7 @@ def vote_entry(index, vote, reasons, text):
 
 def voter_id(poll_id):
     import secrets
-    return st.session_state.setdefault(f"voter_id_{poll_id}", secrets.token_urlsafe(24))
+    return st.session_state.get("_browser_voter_id") or st.session_state.setdefault(f"voter_id_{poll_id}", secrets.token_urlsafe(24))
 
 
 def comment_text(c, brief=None):
@@ -322,9 +333,8 @@ def friend_preview_view(poll_id: str) -> None:
                 for i in range(start, start + size):
                     product = products[i]
                     with st.container(key=f"preview_pickcard_{i}"):
-                        swipe_card({**card_data(brief, product), "gallery_only": True, "preview_only": True},
+                        swipe_card({**card_data(brief, product), "gallery_only": True, "pickable": True, "preview_only": True},
                                    key=f"preview_gallery_{poll_id}_{i}")
-                        st.button(f"Pick {compare.short_name(product, i)}", key=f"preview_pick_{i}", disabled=True)
                         if product.url:
                             st.caption(f"[Open the product page]({product.url})")
             start += size
@@ -344,6 +354,15 @@ def friend_view(poll_id: str) -> None:
         st.error("Poll not found.")
         return
     brief, products, comments = loaded
+    vid = browser_voter_id()
+    if vid is None:  # first run: the browser id arrives on the next rerun
+        return
+    if not st.session_state.get(f"sent_{poll_id}") and storage.has_submitted(poll_id, vid):
+        st.markdown(f'<div class="c4m-outcome" style="background:{LIME};color:{INK}">'
+                    '<div class="big">You already voted</div>'
+                    '<div>Thanks! Each person votes once. Your friend will see your vote.</div></div>',
+                    unsafe_allow_html=True)
+        return
     if len(products) > 1:
         friend_multi_view(poll_id, brief, products)
         return
@@ -438,8 +457,8 @@ def friend_multi_view(poll_id: str, brief: Brief, products: list) -> None:
                     for i in range(start, start + size):
                         product = products[i]
                         with st.container(key=f"pickcard_{i}"):
-                            swipe_card({**card_data(brief, product), "gallery_only": True}, key=f"gallery_{poll_id}_{rnd}_{i}")
-                            if st.button(f"Pick {compare.short_name(product, i)}", key=f"pickbtn_{poll_id}_{rnd}_{i}"):
+                            if swipe_card({**card_data(brief, product), "gallery_only": True, "pickable": True},
+                                          key=f"gallery_{poll_id}_{rnd}_{i}") == "pick":
                                 st.session_state[pkey] = i
                                 st.rerun()
                             if product.url:
@@ -506,9 +525,10 @@ def friend_multi_view(poll_id: str, brief: Brief, products: list) -> None:
 
 # ---------------------------------------------------------------- shopper: result
 def votes_bar_html(counts: dict) -> str:
-    total = sum(counts.get(k, 0) for k in ("support", "against", "not_sure")) or 1
-    segs = "".join(f'<div style="width:{100 * counts.get(k, 0) / total}%;background:{VOTE_STYLE[k][0]}"></div>'
-                   for k in ("support", "not_sure", "against"))
+    total = sum(counts.get(k, 0) for k in ("support", "against", "not_sure", "preference")) or 1
+    colors = {k: VOTE_STYLE[k][0] for k in VOTE_STYLE} | {"preference": BLUE}
+    segs = "".join(f'<div style="width:{100 * counts.get(k, 0) / total}%;background:{colors[k]}"></div>'
+                   for k in ("preference", "support", "not_sure", "against"))
     return (f'<div class="c4m-votebox"><div class="c4m-votes">{segs}</div>'
             f'<div style="font-size:.85rem;color:#6B6B78">♥ {counts.get("support", 0)} buy it · '
             f'? {counts.get("not_sure", 0)} not sure · ✕ {counts.get("against", 0)} not now · ★ {counts.get("preference", 0)} favorite</div></div>')
@@ -581,7 +601,8 @@ def result_multi_view(poll_id: str, brief: Brief, products: list, comments: list
         try:
             with st.spinner("Checking each product against your must-haves…"):
                 for i, product in enumerate(products):
-                    st.session_state[keys[i]] = run_decision(brief, product, per[i], cache=st.session_state.setdefault("decision_stages", {}))
+                    st.session_state[keys[i]] = run_decision(brief, product, per[i], cache=st.session_state.setdefault("decision_stages", {}),
+                                                             other_products=[p for j, p in enumerate(products) if j != i])
         except Exception:
             st.error("Analysis could not be completed. Please try again.")
             return

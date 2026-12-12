@@ -8,11 +8,12 @@ TODO (owner: comments & decision):
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from . import llm, prompts
 from .evidence import quote_in_text
-from .schemas import Brief, Comment, CommentLink, BUDGET_ID, result_requirements
+from .schemas import Brief, Comment, CommentLink, Product, BUDGET_ID, result_requirements
 
 
 def vote_counts(comments: list[Comment]) -> dict[str, int]:
@@ -23,9 +24,37 @@ def vote_counts(comments: list[Comment]) -> dict[str, int]:
     return result
 
 
-def link_comments(brief: Brief, comments: list[Comment]) -> list[CommentLink]:
+def _name(product: Product) -> str:
+    return " ".join(x for x in (product.brand, product.title) if x) or "this product"
+
+
+def _name_tokens(product: Product) -> set[str]:
+    """Words that identify a product in a comment: its brand and the first word of its title."""
+    words = [product.brand or ""] + (product.title or "").split()[:1]
+    return {w.lower() for w in words if len(w) >= 3}
+
+
+def _mentions(text: str, tokens: set[str]) -> bool:
+    low = text.lower()
+    return any(re.search(rf"\b{re.escape(t)}\b", low) for t in tokens)
+
+
+def about_other_product(text: str, product: Product | None, others: list[Product]) -> bool:
+    """True when the comment names another option in the poll and not this one."""
+    if product is None or not others:
+        return False
+    other_tokens = set().union(*(_name_tokens(o) for o in others)) - _name_tokens(product)
+    return _mentions(text, other_tokens) and not _mentions(text, _name_tokens(product))
+
+
+def link_comments(brief: Brief, comments: list[Comment], product: Product | None = None,
+                  other_products: list[Product] | tuple = ()) -> list[CommentLink]:
     if not comments:
         return []
+    others = list(other_products)
+    context = (prompts.COMMENT_LINK_PRODUCT_CONTEXT.format(
+        this=_name(product), others="; ".join(_name(o) for o in others))
+        if product is not None and others else "")
     requirements = result_requirements(brief)
     valid_ids = {m.id for m in requirements}
     by_id = {c.id: c for c in comments}
@@ -34,6 +63,7 @@ def link_comments(brief: Brief, comments: list[Comment]) -> list[CommentLink]:
     raw = llm.call_json(
         prompts.COMMENT_LINK_SYSTEM,
         prompts.COMMENT_LINK_USER.format(
+            product_context=context,
             must_haves="\n".join(f"- {m.id}: {m.text}" for m in requirements),
             comments="\n".join(f"- {c.id} (vote: {c.vote}): {c.text}" for c in free_text),
         ),
@@ -56,6 +86,9 @@ def link_comments(brief: Brief, comments: list[Comment]) -> list[CommentLink]:
         if c.over_budget and brief.budget is not None:
             links.append(CommentLink(comment_id=c.id, must_have_id=BUDGET_ID, stance="concern", excerpt="Over budget"))
         if not c.text.strip() and (c.requirement_ids or c.over_budget):
+            continue
+        if about_other_product(c.text, product, others):
+            links.append(CommentLink(comment_id=c.id))  # about another option: not evidence here
             continue
         link = proposed.get(c.id)
         if link is None:

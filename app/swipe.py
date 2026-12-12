@@ -20,15 +20,19 @@ CSS = """
 .photo-progress span.active { background:white; }
 .slide { flex:0 0 100%; width:100%; min-width:100%; max-width:100%; box-sizing:border-box; display:flex; justify-content:center; background:#f5f4f8; }
 .slide img { width:100%; max-width:100%; height:clamp(120px,25dvh,210px); object-fit:contain; display:block; cursor:zoom-in; }
-.tools { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 15px; }
+.tools { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 8px; padding:9px 15px; }
 .nav { display:flex; align-items:center; gap:8px; }
-.nav button,.zoom { border:0; background:#F3F0FA; color:#535366; border-radius:999px; min-height:30px; padding:4px 10px; cursor:pointer; font-size:12px; }
-.counter { font-size:12px; color:#6b6b78; }
+.nav { flex-wrap:nowrap; } .nav button,.zoom { white-space:nowrap; border:0; background:#F3F0FA; color:#535366; border-radius:999px; min-height:30px; padding:4px 10px; cursor:pointer; font-size:12px; }
+.counter { font-size:12px; color:#6b6b78; white-space:nowrap; }
 .body { padding:10px 18px 18px; touch-action:pan-y; cursor:grab; user-select:none; } .card { position:relative; } .stamp { position:absolute; top:12px; left:12px; z-index:4; pointer-events:none; border:3px solid currentColor; border-radius:8px; padding:5px 10px; font-size:22px; font-weight:900; background:white; transform:rotate(-10deg); }
 .title { font-weight:800; font-size:18px; letter-spacing:-.025em; line-height:1.2; overflow-wrap:anywhere; }
 .price { font-size:16px; font-weight:800; margin-top:4px; }
 .over { color:#c62828; }
-.budget { font-size:12px; color:#6b6b78; margin-left:6px; }
+.budget { display:block; font-size:12px; font-weight:600; color:#6b6b78; margin-top:2px; white-space:nowrap; }
+.price.unknown { font-size:14px; font-weight:700; color:#6b6b78; }
+.gallery-only .wrap, .gallery-only { padding-left:4px; padding-right:4px; }
+.gallery-only .title { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; font-size:16px; }
+.gallery-only .tools { padding:8px 10px; } .gallery-only .body { padding:8px 12px 14px; }
 .details { margin:9px 0 0; font-size:12px; line-height:1.45; }
 .details summary { cursor:pointer; color:#535366; font-weight:600; padding:8px 0; }
 .label { font-weight:750; color:#777383; font-size:10px; letter-spacing:.06em; text-transform:uppercase; margin-top:10px; }
@@ -44,6 +48,11 @@ CSS = """
 dialog { width:min(92vw,760px); max-height:85dvh; overflow:auto; border:0; border-radius:12px; padding:12px; }
 dialog::backdrop { background:rgba(0,0,0,.65); }
 dialog img { display:block; width:100%; height:auto; margin:10px 0; }
+.pickable .card { height:570px; display:flex; flex-direction:column; cursor:pointer; border:2px solid transparent; transition:border-color .15s, box-shadow .15s, transform .15s; }
+.pickable .card:hover, .pickable .card:focus-visible { border-color:#16161d; box-shadow:0 12px 30px rgba(22,22,29,.18); transform:translateY(-2px); outline:none; }
+.pickable .body { flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; cursor:pointer; } .pickable .body::-webkit-scrollbar { display:none; }
+.pickable .slide img { height:200px; cursor:pointer; }
+@media(max-width:640px) { .pickable .card { height:auto; } }
 @media(max-width:480px) { .body { padding:10px 15px 16px; } .slide img { height:clamp(105px,22dvh,175px); } }
 """
 JS = """
@@ -84,7 +93,7 @@ export default function({data,setTriggerValue,parentElement}) {
     track.addEventListener('pointerup',e=>{
       if(!tap||tap.id!==e.pointerId)return;
       const dx=e.clientX-tap.x,dy=e.clientY-tap.y;tap=null;
-      if(Math.abs(dx)>8||Math.abs(dy)>8||done)return;
+      if(Math.abs(dx)>8||Math.abs(dy)>8||done||data.pickable)return;
       if(photos.length===1){full();return;}
       const rect=track.getBoundingClientRect();
       go(e.clientX-rect.left<rect.width/2?-1:1);
@@ -93,8 +102,9 @@ export default function({data,setTriggerValue,parentElement}) {
     tools.append(nav,button('zoom','View full images',full));card.append(track,tools);wrap.append(dialog);
   }
   if(data.brand)body.append(mk('div','brand',data.brand));
-  body.append(mk('div','title',data.title||'Product'));
-  const price=mk('div','price'+(data.over_budget?' over':''),data.price);
+  const titleEl=mk('div','title',data.title||'Product');titleEl.title=data.title||'';body.append(titleEl);
+  const unknownPrice=!data.price||/unknown/i.test(data.price);
+  const price=mk('div','price'+(data.over_budget?' over':'')+(unknownPrice?' unknown':''),data.price||'Price unknown');
   if(data.budget)price.append(mk('span','budget','Budget '+data.budget));
   body.append(price);
   const details=mk('div','details');
@@ -128,7 +138,7 @@ export default function({data,setTriggerValue,parentElement}) {
       if(!gesture.locked){
         if(Math.abs(dy)>10&&Math.abs(dy)>=Math.abs(dx)){reset();return;}
         if(Math.abs(dx)<8||Math.abs(dx)<1.2*Math.abs(dy))return;
-        gesture.locked=true;stack.setPointerCapture(e.pointerId);card.style.transition='none';
+        gesture.locked=true;try{stack.setPointerCapture(e.pointerId);}catch(_){}card.style.transition='none';
       }
       card.style.transform='translateX('+dx+'px) rotate('+Math.max(-12,Math.min(12,dx/15))+'deg)';
       if(Math.abs(dx)>18)mark(dx>0?'support':'against');else stamp.hidden=true;
@@ -141,9 +151,17 @@ export default function({data,setTriggerValue,parentElement}) {
       if(gesture.locked&&enough&&Math.abs(dx)>1.2*Math.abs(dy)){gesture=null;vote(dx>0?'support':'against');}else reset();
     });
     stack.addEventListener('pointercancel',reset);
-    stack.addEventListener('lostpointercapture',()=>{if(gesture)reset();});
+    // Touch browsers can drop the capture right after we take it; keep a locked swipe alive (pointercancel still resets).
+    stack.addEventListener('lostpointercapture',()=>{if(gesture&&!gesture.locked)reset();});
     stack.addEventListener('pointerleave',()=>{if(gesture&&!gesture.locked)reset();});
 
+  }
+  if(data.pickable){  // Pick one: the whole card is the button; arrows still browse photos
+    wrap.classList.add('pickable');card.tabIndex=data.preview_only?-1:0;card.setAttribute('role','button');
+    card.setAttribute('aria-label','Pick '+(data.title||'this product'));
+    const pick=()=>{if(!data.preview_only)setTriggerValue('vote','pick');};
+    card.addEventListener('click',e=>{if(!e.target.closest('button,dialog'))pick();});
+    card.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target===card)pick();});
   }
   stack.append(card);wrap.append(stack);if(!data.gallery_only)wrap.append(votes);else wrap.classList.add('gallery-only');
   root.append(wrap);

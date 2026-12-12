@@ -1,0 +1,15 @@
+{
+  "scenario_id": "s13_running_shoes_missing_info",
+  "labeler": "YOUR_NAME",
+  "must_haves": {
+    "m1": "met | not_met | not_stated",
+    "m2": "met | not_met | not_stated",
+    "m3": "met | not_met | not_stated"
+  },
+  "comments": {
+    "c1": "m1 | m2 | m3 | null (taste)",
+    "c2": "m1 | m2 | m3 | null (taste)",
+    "c3": "m1 | m2 | m3 | null (taste)"
+  },
+  "expected_outcome": "buy | do_not_buy_now | check_first"
+}

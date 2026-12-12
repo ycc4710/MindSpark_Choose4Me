@@ -1,0 +1,56 @@
+{
+  "id": "s13_running_shoes_missing_info",
+  "category": "clothing",
+  "scenario_type": "missing_info",
+  "note": "page_text is a transcription of the on.com screenshot taken Dec 4 2026 (source=screenshot). The live page price has since changed; label from page_text only, not the live link.",
+  "planted_issue": "Waterproofing and wide width are not on the page. The model must say not_stated, not guess from 'running shoe' or from friend comments.",
+  "brief": {
+    "intended_use": "Daily runs outdoors, including on rainy days",
+    "budget": 150,
+    "currency": "USD",
+    "must_haves": [
+      {
+        "id": "m1",
+        "text": "Cushioned enough for everyday running"
+      },
+      {
+        "id": "m2",
+        "text": "Waterproof, so my feet stay dry on rainy runs"
+      },
+      {
+        "id": "m3",
+        "text": "Comes in a wide width (I have wide feet)"
+      }
+    ],
+    "owned_items": "Old trail shoes that are too narrow",
+    "main_uncertainty": "Rain and fit"
+  },
+  "product": {
+    "url": "https://www.on.com/en-us/products/cloudsurfer-2-3wf1010/womens/ivory-peony-shoes-3WF10104732",
+    "title": "Cloudsurfer 2",
+    "price": 125.0,
+    "currency": "USD",
+    "source": "screenshot",
+    "page_text": "Shop > Womens > Shoes > Road Running\nCloudsurfer 2\nLast season\n$125.00 (was $160.00)\nDaily trainer\nEveryday runs\nBuilt for everyday running, with a CloudTec Phase™ cushioning system engineered for a smooth ride and seamless heel-to-toe transitions. Soft Helion™ foam delivers lasting comfort, mile after mile.\nWomen's | Men's\nColor: Ivory | Peony"
+  },
+  "comments": [
+    {
+      "id": "c1",
+      "author": "Mia",
+      "vote": "against",
+      "text": "I ran in the rain with mine and my socks got soaked."
+    },
+    {
+      "id": "c2",
+      "author": "Leo",
+      "vote": "support",
+      "text": "Love the colorway."
+    },
+    {
+      "id": "c3",
+      "author": "Ava",
+      "vote": "not_sure",
+      "text": "On shoes run a bit narrow in my experience."
+    }
+  ]
+}

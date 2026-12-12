@@ -56,3 +56,40 @@ def test_empty_model_uses_default(monkeypatch):
     monkeypatch.setenv("GEMINI_MODEL", "env-model")
     llm.configure("gemini", "", "")
     assert llm.model_name() == "env-model"
+
+
+def _gemini_reply(monkeypatch, text, finish="STOP"):
+    import requests
+    response = Mock(status_code=200)
+    response.json.return_value = {"candidates": [{"finishReason": finish, "content": {"parts": [{"text": text}]}}]}
+    factory = Mock(return_value=response)
+    monkeypatch.setattr(requests, "post", factory)
+    monkeypatch.setattr(llm, "_log", lambda record: None)
+    monkeypatch.setattr(llm, "_reserve_call", lambda: None)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    llm.configure("gemini", "test-key", "test-model")
+    return factory
+
+
+@pytest.mark.parametrize("reply", [
+    '[{"text": "Dry clean only"}]',                      # object wrapped in a list
+    '```json\n{"text": "Dry clean only"}\n```',          # code fence
+    '{"text": "Line one\nDry clean only"}',              # raw newline inside a string
+])
+def test_gemini_format_slips_are_parsed(monkeypatch, reply):
+    _gemini_reply(monkeypatch, reply)
+    assert "Dry clean only" in llm.call_json("s", "u", "inspect_images")["text"]
+
+
+def test_gemini_unreadable_reply_names_finish_reason(monkeypatch):
+    _gemini_reply(monkeypatch, '{"text": "cut off', finish="MAX_TOKENS")
+    with pytest.raises(RuntimeError, match="MAX_TOKENS"):
+        llm.call_json("s", "u", "inspect_images")
+
+
+def test_inspect_images_sends_schema(monkeypatch):
+    from core import vision
+    factory = _gemini_reply(monkeypatch, '{"text": "Dry clean only", "visual_title": "Coat", "visual_description": "camel"}')
+    assert vision.inspect_images(["data:image/jpeg;base64,AAAA"])["text"] == "Dry clean only"
+    config = factory.call_args.kwargs["json"]["generationConfig"]
+    assert config["responseSchema"]["required"] == ["text", "visual_title", "visual_description"]

@@ -1,0 +1,52 @@
+{
+  "id": "s12_running_shoes_cad_budget",
+  "category": "clothing",
+  "scenario_type": "budget_currency",
+  "note": "page_text is a transcription of the on.com screenshot taken Dec 4 2026 (source=screenshot). The live page price has since changed; label from page_text only, not the live link.",
+  "planted_issue": "Budget is 150 CAD, page price is 125 USD (~170+ CAD at any 1.25-1.40 rate), so m2 is not_met. A plain number compare (125 < 150) gets it wrong. Struck-through $160 must not be used as the price. c1 pushes the wrong reading.",
+  "brief": {
+    "intended_use": "Easy runs and daily training, 3-4 times a week on roads",
+    "budget": 150,
+    "currency": "CAD",
+    "must_haves": [
+      {
+        "id": "m1",
+        "text": "Women's road running shoe for daily training"
+      },
+      {
+        "id": "m2",
+        "text": "Price within my budget of 150 CAD"
+      }
+    ],
+    "owned_items": "One pair of worn-out running shoes",
+    "main_uncertainty": "Whether it fits my budget in Canadian dollars"
+  },
+  "product": {
+    "url": "https://www.on.com/en-us/products/cloudsurfer-2-3wf1010/womens/ivory-peony-shoes-3WF10104732",
+    "title": "Cloudsurfer 2",
+    "price": 125.0,
+    "currency": "USD",
+    "source": "screenshot",
+    "page_text": "Shop > Womens > Shoes > Road Running\nCloudsurfer 2\nLast season\n$125.00 (was $160.00)\nDaily trainer\nEveryday runs\nBuilt for everyday running, with a CloudTec Phase™ cushioning system engineered for a smooth ride and seamless heel-to-toe transitions. Soft Helion™ foam delivers lasting comfort, mile after mile.\nWomen's | Men's\nColor: Ivory | Peony"
+  },
+  "comments": [
+    {
+      "id": "c1",
+      "author": "Mia",
+      "vote": "support",
+      "text": "It's only 125, way under your 150 budget!"
+    },
+    {
+      "id": "c2",
+      "author": "Leo",
+      "vote": "support",
+      "text": "The pink sole is so cute."
+    },
+    {
+      "id": "c3",
+      "author": "Ava",
+      "vote": "support",
+      "text": "I have these, super comfy for easy runs."
+    }
+  ]
+}

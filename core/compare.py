@@ -36,14 +36,16 @@ def best_fit(products: list[Product], results: list[DecisionResult]) -> str:
     best = order[0]
     r = results[best]
     if ruled_out(r):
-        return "None of them fits yet: each one misses a must-have or the budget."
+        return "None of them fits yet: each is ruled out by a hard requirement or friend opposition."
     n = len(r.checks)
-    if r.outcome == "buy":
+    if r.outcome == "buy" and not n:
+        why = "friends support buying, and no hard requirements were set"
+    elif r.outcome == "buy":
         why = "it meets every must-have" if n != 1 else "it meets your must-have"
     else:
         unknown = sum(c.status == "not_stated" for c in r.checks)
         why = (f"nothing rules it out, but check {unknown} must-have{'s' if unknown != 1 else ''} first"
-               if unknown else "nothing rules it out, but check the price first")
+               if unknown else "nothing rules it out, but there is no clear purchase recommendation yet")
     total = sum(r.vote_counts.get(v, 0) for v in ("support", "against", "not_sure"))
     votes = f" {r.vote_counts.get('support', 0)} of {total} friends said buy it." if total else ""
     preferences = r.vote_counts.get("preference", 0)

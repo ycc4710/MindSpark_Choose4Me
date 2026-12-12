@@ -18,7 +18,7 @@ Return JSON:
 Rules:
 - title: the product's own name, not the store name.
 - price: only the current price of this item as shown on the page; null if unclear or several prices.
-- currency: the original product price currency as an ISO 4217 code, never converted. Return null if ambiguous (for example an unqualified dollar sign with no country context).
+- currency: the original product price currency as an ISO 4217 code, never converted. A bare "$" on an English-language page is USD unless the page marks another dollar (C$, CA$, CAD, A$, AUD...). Return null only if the currency is otherwise ambiguous.
 - highlights: 3 to 5 key facts (material, insulation, fit, features, care, size/weight...).
   "text" is a short plain phrase (max 10 words). "evidence" is copied EXACTLY from the page.
 - Ignore reviews, ads, recommendations for other products, shipping and navigation text."""
@@ -71,11 +71,19 @@ Copy a short excerpt EXACTLY from the comment that shows why.
 Return JSON: {"links": [{"comment_id": str, "must_have_id": str|null,
 "stance": "supports"|"concern"|"neutral", "excerpt": str|null}]}"""
 
-COMMENT_LINK_USER = """MUST-HAVES:
+COMMENT_LINK_USER = """{product_context}MUST-HAVES:
 {must_haves}
 
 COMMENTS:
 {comments}"""
+
+COMMENT_LINK_PRODUCT_CONTEXT = """THIS PRODUCT: {this}
+OTHER OPTIONS IN THE SAME POLL: {others}
+Friends picked their favorite among these options. A comment can explain the pick by talking
+about ANOTHER option (e.g. "the other one leaked"). Such a comment is not a fact about THIS
+product: set must_have_id to null and stance to "neutral" for it.
+
+"""
 
 EXPLAIN_SYSTEM = """You write a short, plain explanation of a purchase decision for a shopper.
 The outcome is ALREADY decided by rules; do not change it. Use only the facts given.

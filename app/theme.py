@@ -88,8 +88,8 @@ h1, h2, h3 {{ letter-spacing: -0.02em; color: {INK}; }}
 .c4m-mini .c4m-kw {{ display:block; width:fit-content; max-width:100%; box-sizing:border-box; white-space:nowrap;
   overflow:hidden; text-overflow:ellipsis; font-size:.72rem; line-height:1.4; padding:1px 9px; margin:0 0 4px;
   border:1px solid {INK}; border-radius:999px; background:#FFFFFF; color:{INK}; }}
-[class*="st-key-pickrow_"] {{ margin-bottom:.4rem; flex-wrap:wrap; }}
-[class*="st-key-pickrow_"] > div {{ flex:0 0 calc((100% - 2rem) / 3) !important; width:calc((100% - 2rem) / 3) !important;
+[class*="st-key-pickrow_"], [class*="st-key-preview_row_"] {{ margin-bottom:.4rem; flex-wrap:wrap; }}
+[class*="st-key-pickrow_"] > div, [class*="st-key-preview_row_"] > div {{ flex:0 0 calc((100% - 2rem) / 3) !important; width:calc((100% - 2rem) / 3) !important;
   min-width:0 !important; }}
 [class*="st-key-pickcard_"] {{ position:relative; width:100% !important; gap:0; }}
 [class*="st-key-pickcard_"]:hover .c4m-mini {{ border-color:{INK}; box-shadow:0 10px 28px rgba(22,22,29,.12);
@@ -98,7 +98,7 @@ h1, h2, h3 {{ letter-spacing: -0.02em; color: {INK}; }}
 [class*="st-key-pickcard_"] [data-testid="stMarkdownContainer"] {{ margin-bottom:0 !important; }}
 .c4m-cardlink {{ position:relative; z-index:3; font-size:.8rem; padding:6px 4px 0; }}
 .c4m-cardlink a {{ color:#6B6B78; }}
-@media (max-width: 640px) {{ [class*="st-key-pickrow_"] > div {{ flex-basis:100% !important; width:100% !important; }}
+@media (max-width: 640px) {{ [class*="st-key-pickrow_"] > div, [class*="st-key-preview_row_"] > div {{ flex-basis:100% !important; width:100% !important; }}
   [class*="st-key-pickcard_"] .c4m-mini .bd {{ height:auto; }}
   [class*="st-key-pickcard_"] .c4m-mini .t {{ height:auto; }} }}
 .c4m-votesum {{ background:#FFFFFF; color:{INK}; border-radius:22px; padding:14px 20px 8px; margin:0 0 12px; }}
