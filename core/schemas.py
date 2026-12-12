@@ -70,6 +70,8 @@ class MustHaveCheck(BaseModel):
     status: MustHaveStatus
     evidence: Optional[str] = None  # exact quote from product.page_text
     basis: Literal["text", "visual", "calculated"] = "text"
+    requirement_type: Literal["subjective", "observable", "factual", "mixed", "unknown"] = "unknown"
+    visual_evidence: Optional[str] = None
     note: str = ""  # short explanation, or why evidence was rejected
 
 

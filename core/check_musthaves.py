@@ -11,6 +11,19 @@ TODO (owner: must-have check):
 from __future__ import annotations
 
 import re
+import logging
+import os
+
+logger = logging.getLogger(__name__)
+
+
+def _debug_enabled() -> bool:
+    return os.getenv("C4M_DEBUG_EVIDENCE", "0") == "1"
+
+
+def _debug(message, *args):
+    if _debug_enabled():
+        logger.warning("C4M EVIDENCE: " + message, *args)
 
 from . import llm, prompts
 from .evidence import quote_in_text
@@ -32,38 +45,27 @@ def _observable_feature(text: str) -> bool:
         r"crew neck|v neck|round neck|collar|collared)", text))
 
 
-# A controlled vocabulary for appearance and styling context, not product performance.
-# Every word must be covered; a style word cannot authorize a hidden specification.
-_STYLE = set("""simple minimalist minimal classic timeless casual formal elegant chic
-stylish sporty dressy cute modern vintage professional sophisticated refined polished
-smart relaxed understated fashionable trendy retro preppy sleek feminine masculine
-neutral monochrome colorful colourful black white red blue green pink purple brown
-beige grey gray yellow orange navy cream burgundy pastel tailored dressy aesthetic
-business office corporate work workplace everyday evening weekend party wedding
-dinner date street streetwear formalwear workwear outfits outfit look looks style
-styles styling appearance design silhouette attire wear clothing clothes fashion
-occasion occasions color colour colors colours tone tones palette""".split())
-_STYLE_CONTEXT = set("""business office corporate work workplace everyday evening weekend
-party wedding dinner date street formalwear workwear occasion occasions outfits outfit
-attire wear clothing clothes""".split())
-_STYLE_FILLER = set("""a an the very fairly quite more less slightly rather somewhat
-has have having with without must should be is that which and or but not too
-for suitable appropriate ideal fits fit matching matches match goes go well
-to in on of my your this can could worn wearing paired pair versatile enough
-like looking look looks able I would want need""".lower().split())
-_STYLE_SIGNAL = _STYLE - _STYLE_CONTEXT - set("style styles styling appearance design silhouette look looks fashion color colour colors colours tone tones palette aesthetic".split())
+# Defense in depth: reject known nonvisual requirements even if the model
+# incorrectly labels them visual. This is a denylist, not a language whitelist.
+_NONVISUAL = re.compile(
+    r"\b(?:wash\w*|launder\w*|dry[\s-]*clean\w*|water[\s-]*(?:proof|resistant|repellent)\w*|"
+    r"wind[\s-]*(?:proof|resistant)\w*|breathab\w*|comfort\w*|warm\w*|insulat\w*|"
+    r"durab\w*|adjustab\w*|detachab\w*|removab\w*|"
+    r"cotton|wool|cashmere|silk|polyester|nylon|leather|linen|fabric content|material|organic|vegan|"
+    r"hypoallergenic|non[\s-]*toxic|certif\w*|sustainab\w*|recycl\w*|"
+    r"weight|weigh\w*|temperature|capacity|dimensions?|measurements?|"
+    r"battery|charging|wireless|compatible|compatibility|laptop|"
+    r"price|budget|cost|affordable|warranty|performance|traction|supportive|"
+    r"stretch\w*|shrink\w*|stain[\s-]*resistan\w*|odor[\s-]*resistan\w*)\b|"
+    r"\d\s*(?:%|kg\b|g\b|lb\b|lbs\b|cm\b|mm\b|inch\w*\b|°)", re.I)
 
 
-def _visual_allowed(text: str) -> bool:
-    if _observable_feature(text):
-        return True
-    words = re.sub(r"[-–—]", " ", text.lower()).strip().rstrip(".?!")
-    if not re.fullmatch(r"[a-z\s,]+", words):
+def _visual_allowed(text: str, check: MustHaveCheck, observations: str) -> bool:
+    if _NONVISUAL.search(text):
         return False
-    tokens = set(re.findall(r"[a-z]+", words))
-    if not tokens or not tokens <= (_STYLE | _STYLE_FILLER):
+    if check.requirement_type not in ("subjective", "observable"):
         return False
-    return bool(tokens & _STYLE_SIGNAL or tokens & _STYLE_CONTEXT)
+    return bool(check.note.strip() and quote_in_text(check.visual_evidence, observations))
 
 
 def check_must_haves(brief: Brief, product: Product) -> list[MustHaveCheck]:
@@ -76,31 +78,44 @@ def check_must_haves(brief: Brief, product: Product) -> list[MustHaveCheck]:
         + "\n\nVISUAL OBSERVATIONS:\n" + product.visual_description + "\nINTENDED USE:\n" + brief.intended_use,
         task="check_must_haves",
     )
+    _debug("visual observations=%r", product.visual_description[:2000])
     proposed = {}
     if raw and isinstance(raw.get("checks"), list):
         for item in raw["checks"]:
             try:
                 c = MustHaveCheck(**item)
                 proposed[c.must_have_id] = c
-            except Exception:
+            except Exception as exc:
+                _debug("invalid model check id=%r error=%s", item.get("must_have_id") if isinstance(item, dict) else None, type(exc).__name__)
                 continue
 
     results = []
     for m in brief.must_haves:
         c = proposed.get(m.id)
         if c is None:
+            _debug("id=%s requirement=%r rejected=no_model_check", m.id, m.text[:300])
             results.append(MustHaveCheck(must_have_id=m.id, status="not_stated",
                                          note="The available information does not confirm this requirement."))
             continue
-        if c.basis == "visual" and _visual_allowed(m.text) and product.visual_description and c.note.strip():
-            if _observable_feature(m.text) and c.status == "not_met":
+        _debug("id=%s requirement=%r proposed_status=%s type=%s basis=%s visual_evidence=%r text_evidence=%r note=%r",
+               m.id, m.text[:300], c.status, c.requirement_type, c.basis,
+               (c.visual_evidence or "")[:500], (c.evidence or "")[:500], c.note[:500])
+        if c.basis == "visual" and _visual_allowed(m.text, c, product.visual_description):
+            if (c.requirement_type == "observable" or _observable_feature(m.text)) and c.status == "not_met":
                 # A missing feature may simply be out of view; require text for rejection.
                 c = c.model_copy(update={"status": "not_stated", "note": "The available views do not confirm this feature."})
+            _debug("id=%s accepted_visual final_status=%s", m.id, c.status)
             results.append(c.model_copy(update={"evidence": None}))
             continue
-        if c.basis == "visual":
-            c = c.model_copy(update={"basis": "text", "status": "not_stated", "evidence": None, "note": "The available information does not confirm this requirement."})
+        if c.basis in ("visual", "calculated"):
+            reason = ("unexpected_calculated_basis" if c.basis == "calculated" else
+                      "nonvisual_guard" if _NONVISUAL.search(m.text) else
+                      "invalid_visual_category" if c.requirement_type not in ("subjective", "observable") else
+                      "missing_note" if not c.note.strip() else "visual_quote_not_found")
+            _debug("id=%s rejected=%s", m.id, reason)
+            c = c.model_copy(update={"basis": "text", "status": "not_stated", "evidence": None, "visual_evidence": None, "note": "The available information does not confirm this requirement."})
         if c.status in ("met", "not_met") and not quote_in_text(c.evidence, product.page_text):
+            _debug("id=%s rejected=text_quote_not_found", m.id)
             results.append(MustHaveCheck(
                 must_have_id=m.id, status="not_stated", evidence=None,
                 note="The available information does not confirm this requirement.",
@@ -108,5 +123,6 @@ def check_must_haves(brief: Brief, product: Product) -> list[MustHaveCheck]:
             continue
         if c.status == "not_stated":
             c = c.model_copy(update={"evidence": None})
+        _debug("id=%s final_status=%s basis=%s", m.id, c.status, c.basis)
         results.append(c)
     return results

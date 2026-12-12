@@ -24,17 +24,34 @@ Rules:
 - Ignore reviews, ads, recommendations for other products, shipping and navigation text."""
 
 MUST_HAVE_SYSTEM ="""You check a product page against a shopper's must-haves.
-For EACH must-have, decide:
+For EACH must-have, first classify the meaning of the ENTIRE requirement:
+- subjective: aesthetics, color coordination, styling and visual dress-code fit.
+- observable: directly visible physical features such as a hood, logo size or color.
+- factual: hidden specifications, performance, care, compatibility, measurements, price.
+- mixed: ONLY when the requirement includes at least one visual condition AND at least one hidden/nonvisual factual condition requiring text. Multiple aesthetic conditions, or a combination of subjective style and observable appearance, are NOT mixed.
+- unknown: only when the requirement itself is genuinely unintelligible, not when evidence is missing. A clear aesthetic or visual requirement must never be unknown merely because the page is silent. Always populate requirement_type, independently of status.
+Classify the requirement independently of available evidence; do not classify a hidden fact as subjective just because the shopper phrases it as a preference. A neutral color that is easy to match is subjective; a minimalist design without large visible logos is subjective (entirely visual, including the observable logo condition); elegant and machine washable is mixed.
+Classification examples (use these distinctions for any product, not just clothing):
+- "An elegant style suitable for business casual outfits" -> subjective. Elegance and dress-code suitability are both aesthetic judgments.
+- "A neutral color that is easy to match" -> subjective.
+- "A minimalist design without large visible logos" -> subjective.
+- "Professional enough for work and stylish enough for dinner" -> subjective.
+- "A blue jacket with a hood" -> observable.
+- "Elegant and machine washable" -> mixed.
+- "Business casual and waterproof" -> mixed.
+- "Machine washable and made of cotton" -> factual.
+Do not treat suitability for a visual style or dress code as functional performance.
+Then decide:
 - "met": the supplied evidence supports the requirement.
 - "not_met": the supplied evidence contradicts it.
 - "not_stated": neither the text nor permitted visual observations provide enough evidence.
 For subjective aesthetics, dress-code styling and visible physical features, use visual observations when relevant even if the page is silent; label basis="visual" and explain the observed features. For hidden or functional specifications, require explicit text; do NOT infer from product type, looks, brand reputation or general knowledge (e.g. a puffer is not proof of warmth). For mixed requirements, all parts need support; visual appearance alone cannot verify hidden facts. Explicit contradictions take priority over impressions.
 
 For text-based "met" and "not_met", copy the supporting phrase or sentence EXACTLY from the page text
-(verbatim, no paraphrase). For "not_stated", evidence is null.
+(verbatim, no paraphrase). For "not_stated", evidence is null. For visual judgments copy a supporting phrase EXACTLY from the supplied VISUAL OBSERVATIONS into visual_evidence; never invent observations. Do not assert absence of a feature across unseen views.
 
 Return JSON: {"checks": [{"must_have_id": str, "status": "met"|"not_met"|"not_stated",
-"evidence": str|null, "basis": "text"|"visual", "note": str}]}"""
+"evidence": str|null, "basis": "text"|"visual", "requirement_type": "subjective"|"observable"|"factual"|"mixed"|"unknown", "visual_evidence": str|null, "note": str}]}"""
 
 MUST_HAVE_USER = """MUST-HAVES:
 {must_haves}
