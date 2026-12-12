@@ -25,7 +25,7 @@ def test_not_met_wins_over_not_stated():
 
 def test_friends_against_but_page_backs_everything():
     r = result(["met", "met"], {"support": 1, "against": 3})
-    assert headline(r) == "Only 1 of 4 friends say buy it, but the page backs all 2 of your must-haves."
+    assert headline(r) == "3 of 4 friends say not to buy, and all specified requirements are met."
 
 
 def test_no_votes_yet():
@@ -36,3 +36,9 @@ def test_no_votes_yet():
 def test_page_silent_on_everything():
     r = result(["not_stated", "not_stated", "not_stated"], {"support": 4, "not_sure": 1})
     assert headline(r) == "4 of 5 friends say buy it, but none of your 3 must-haves are confirmed."
+
+
+def test_social_headline_without_hard_requirements():
+    assert headline(result([], {"support": 3, "against": 1})) == "3 of 4 friends say buy it; no hard requirements were set."
+    assert headline(result([], {})) == "No friends have voted yet, and no hard requirements were set."
+    assert "no clear majority" in headline(result(["met"], {"support": 1, "not_sure": 1}))
