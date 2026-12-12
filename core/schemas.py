@@ -15,9 +15,9 @@ from pydantic import BaseModel, Field
 # not_stated: the page does not say either way (or the evidence failed the check)
 MustHaveStatus = Literal["met", "not_met", "not_stated"]
 
-# buy: every must-have is met and the price fits the budget
-# do_not_buy_now: at least one must-have is not met, or it is over budget
-# check_first: nothing rules it out, but something important is unknown
+# buy: hard constraints pass (or none set) and social votes support buying, or verified constraints pass with no direct votes
+# do_not_buy_now: a hard constraint fails, or a majority of direct votes oppose buying
+# check_first: a hard constraint is unknown, votes lack consensus, or no decision evidence exists
 Outcome = Literal["buy", "do_not_buy_now", "check_first"]
 
 Vote = Literal["support", "against", "not_sure", "preference"]
